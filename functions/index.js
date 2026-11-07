@@ -9,7 +9,7 @@ const { GoogleAuth } = require("google-auth-library");
 
 admin.initializeApp();
 
-const VERSION = "2026-10-30a";
+const VERSION = "2026-11-07a";
 const GRAPH = "https://graph.facebook.com/v21.0";
 const SL = "https://open.shopline.io/v1";
 const DBX_API = "https://api.dropboxapi.com/2";
@@ -678,15 +678,29 @@ exports.fbpost = onRequest(
         }
 
         case "dropboxList": {
-          const path = (body.path !== undefined ? body.path : (cfg.dropboxRoot || "")) || "";
-          let j = await dbxRpc(cfg, "/files/list_folder", { path, limit: 2000, include_non_downloadable_files: false });
+          let path = (body.path !== undefined ? body.path : (cfg.dropboxRoot || "")) || "";
+          let j, moved = "";
+          try { j = await dbxRpc(cfg, "/files/list_folder", { path, limit: 2000, include_non_downloadable_files: false }); }
+          catch (e) {
+            // 根目錄被改名／搬走（例如 1020 歸檔）：自動改到「官網部門」底下最新的檔期資料夾（★1103）
+            if (!/not_found/.test(e.message) || (body.path && body.path !== (cfg.dropboxRoot || "").toLowerCase() && body.path !== cfg.dropboxRoot)) throw e;
+            const di = (cfg.dropboxRoot || "").indexOf("/官網部門");
+            if (di < 0) throw e;
+            const dept = cfg.dropboxRoot.slice(0, di + 5);
+            const top = await dbxRpc(cfg, "/files/list_folder", { path: dept, limit: 2000 });
+            const camps = (top.entries || []).filter((x) => x[".tag"] === "folder" && /^[★☆✦]?\d{4}[a-z]*$/i.test(x.name)).map((x) => Object.assign({ mmdd: x.name.replace(/^\D+/, "").slice(0, 4) }, x)).sort((a, b) => b.mmdd.localeCompare(a.mmdd));
+            if (!camps.length) throw new Error("Dropbox 根目錄不存在，且官網部門底下找不到檔期資料夾：" + e.message);
+            path = camps[0].path_lower; moved = camps[0].name;
+            await cfgRef().update({ dropboxRoot: path });
+            j = await dbxRpc(cfg, "/files/list_folder", { path, limit: 2000, include_non_downloadable_files: false });
+          }
           let entries = j.entries || [];
           while (j.has_more) { j = await dbxRpc(cfg, "/files/list_folder/continue", { cursor: j.cursor }); entries = entries.concat(j.entries || []); }
           const folders = entries.filter((e) => e[".tag"] === "folder").map((e) => ({ name: e.name, path: e.path_lower }));
           const files = entries.filter((e) => e[".tag"] === "file" && IMG_RE.test(e.name)).map((e) => ({ name: e.name, path: e.path_lower, size: e.size }));
           folders.sort((a, b) => b.name.localeCompare(a.name, "zh-Hant"));
           files.sort((a, b) => a.name.localeCompare(b.name, "zh-Hant", { numeric: true }));
-          return res.json({ path, folders, files, pathRoot: await dbxPathRoot(cfg) });
+          return res.json({ path, folders, files, moved, pathRoot: await dbxPathRoot(cfg) });
         }
 
         case "dropboxFind": {

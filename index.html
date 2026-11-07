@@ -961,7 +961,7 @@ async function dbxLoad(path){
   $('#folders').innerHTML = '<div class="muted">載入中…</div>'; $('#files').innerHTML = '';
   try {
     var r = await api('dropboxList', { path: path });
-    S.dbxPath = r.path; S.dbxFolders = r.folders; S.dbxFiles = r.files; renderDbx();
+    S.dbxPath = r.path; S.dbxFolders = r.folders; S.dbxFiles = r.files; if (r.moved) { S.dbxRoot = r.path; say($('#pubMsg'), '原根目錄不存在，已自動改到最新檔期：' + r.moved, 'ok'); } renderDbx();
     var paths = r.files.map(function(f){ return f.path; });
     for (var i = 0; i < paths.length; i += 25) {
       var t = await api('dropboxThumbs', { paths: paths.slice(i, i + 25) });
