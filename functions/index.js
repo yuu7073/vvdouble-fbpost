@@ -9,7 +9,7 @@ const { GoogleAuth } = require("google-auth-library");
 
 admin.initializeApp();
 
-const VERSION = "2026-11-07a";
+const VERSION = "2026-11-25a";
 const GRAPH = "https://graph.facebook.com/v21.0";
 const SL = "https://open.shopline.io/v1";
 const DBX_API = "https://api.dropboxapi.com/2";
@@ -111,10 +111,11 @@ function addDays(iso, n) { const d = new Date(iso + "T00:00:00Z"); d.setUTCDate(
 async function shorten(cfg, url) {
   if (!cfg.bitlyToken && !cfg.reurlKey) throw new Error("尚未設定 reurl API Key");
   const prov = cfg.reurlKey ? "reurl" : "bitly"; // reurl 優先（bit.ly 會先跳一個中介頁）
-  const key = Buffer.from(url).toString("base64url").slice(0, 120);
+  // 用完整網址的雜湊當快取鍵（之前截斷 base64，utm_campaign 的時間被切掉 → 同一天三篇拿到同一個短網址）
+  const key = require("crypto").createHash("sha1").update(url).digest("hex");
   const ref = db().ref("/fbpost/short/" + key);
   const s = await ref.get();
-  if (s.exists() && s.val().short && (s.val().prov || "bitly") === prov) return s.val().short;
+  if (s.exists() && s.val().short && s.val().url === url && (s.val().prov || "bitly") === prov) return s.val().short;
   let short;
   if (prov === "reurl") {
     const r = await fetch("https://api.reurl.cc/shorten", { method: "POST", headers: { "Content-Type": "application/json", "reurl-api-key": cfg.reurlKey }, body: JSON.stringify({ url }) });
