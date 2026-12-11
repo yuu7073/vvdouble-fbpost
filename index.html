@@ -196,6 +196,97 @@
 </style>
 </head>
 <body>
+<!-- VV 帳號登入（vvdouble-shopline 每人一組帳號；後端查名單與工具權限） -->
+<style>
+#vvGate{position:fixed;inset:0;z-index:99999;background:#F4F5F7;display:flex;align-items:center;justify-content:center;font-family:"Noto Sans TC",system-ui,-apple-system,"Segoe UI",sans-serif;color:#1F2430}
+#vvGate.off{display:none}
+#vvGate .g-card{background:#fff;border-radius:12px;box-shadow:0 1px 3px rgba(16,24,40,.08);padding:26px 24px;width:min(340px,90vw)}
+#vvGate .g-t{font-size:15px;font-weight:700;margin:0 0 14px}
+#vvGate input{display:block;width:100%;box-sizing:border-box;font:inherit;font-size:13px;padding:9px 11px;border:1px solid #DDE1E7;border-radius:8px;margin:0 0 9px;background:#fff;color:#1F2430}
+#vvGate input:focus{outline:none;border-color:#1F2430}
+#vvGate .g-btn{display:block;width:100%;font:inherit;font-size:13px;font-weight:600;padding:10px;border:0;border-radius:8px;background:#1F2430;color:#fff;cursor:pointer}
+#vvGate .g-btn:disabled{opacity:.55;cursor:default}
+#vvGate .g-row{display:flex;justify-content:space-between;align-items:center;margin-top:10px;font-size:12px}
+#vvGate .g-link{background:none;border:0;padding:0;font:inherit;font-size:12px;color:#5B6372;cursor:pointer;text-decoration:underline}
+#vvGate .g-msg{font-size:12px;color:#C2410C;min-height:16px;margin:2px 0 8px}
+#vvGate .g-who{font-size:12.5px;color:#5B6372;margin:0 0 12px;word-break:break-all}
+</style>
+<div id="vvGate">
+  <div class="g-card">
+    <div class="g-t" id="vvGateTitle">登入</div>
+    <div id="vvGateLogin">
+      <input type="email" id="vvGateEmail" placeholder="信箱" autocomplete="username">
+      <input type="password" id="vvGatePw" placeholder="密碼" autocomplete="current-password">
+      <div class="g-msg" id="vvGateMsg"></div>
+      <button class="g-btn" id="vvGateBtn">登入</button>
+      <div class="g-row"><button class="g-link" id="vvGateForgot">忘記密碼</button><span></span></div>
+    </div>
+    <div id="vvGateNo" style="display:none">
+      <div class="g-who" id="vvGateWho"></div>
+      <div class="g-msg" id="vvGateNoMsg">這個帳號沒有這個工具的權限</div>
+      <button class="g-btn" id="vvGateSwitch">換帳號登入</button>
+    </div>
+  </div>
+</div>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
+
+<script>
+/* VVAuth：VVAuth.ready(fn) 登入且有權限後呼叫；VVAuth.call(action, payload) 呼叫後端（自動帶 ID token 與工具代號） */
+var VVAuth = (function(){
+  var TOOL = 'fbpost';
+  var FN = 'https://asia-east1-vvdouble-shopline.cloudfunctions.net/tools';
+  var CFG = { apiKey: 'AIzaSyCFko3GsOnQA2WTJSf4KtHKb-hbn650vps', authDomain: 'vvdouble-shopline.firebaseapp.com', databaseURL: 'https://vvdouble-shopline-default-rtdb.asia-southeast1.firebasedatabase.app', projectId: 'vvdouble-shopline', appId: '1:850773404357:web:741da68635e4f815d79eac' };
+  if (!firebase.apps.length) firebase.initializeApp(CFG);
+  var auth = firebase.auth();
+  var me = null, waiters = [], fired = false;
+  function el(id){ return document.getElementById(id); }
+  function msg(t){ el('vvGateMsg').textContent = t || ''; }
+  function showLogin(){ me = null; el('vvGate').classList.remove('off'); el('vvGateLogin').style.display = ''; el('vvGateNo').style.display = 'none'; el('vvGateTitle').textContent = '登入'; }
+  function showNo(email, t){ me = null; el('vvGate').classList.remove('off'); el('vvGateLogin').style.display = 'none'; el('vvGateNo').style.display = ''; el('vvGateTitle').textContent = '沒有權限'; el('vvGateWho').textContent = email || ''; el('vvGateNoMsg').textContent = t || '這個帳號沒有這個工具的權限'; }
+  async function post(action, payload){
+    var u = auth.currentUser; if (!u) throw new Error('請先登入');
+    var tk = await u.getIdToken();
+    var r = await fetch(FN, { method: 'POST', headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + tk }, body: JSON.stringify(Object.assign({ action: action, tool: TOOL }, payload || {})) });
+    var j = await r.json().catch(function(){ return {}; });
+    if (r.status === 401 || r.status === 403) { if (action !== 'me') showNo(u.email, j.error); }
+    if (!r.ok) { var e = new Error(j.error || ('HTTP ' + r.status)); e.status = r.status; throw e; }
+    return j;
+  }
+  auth.onAuthStateChanged(async function(u){
+    if (!u) { showLogin(); return; }
+    try {
+      var j = await post('me');
+      if (!j.user || !j.user.tools || !j.user.tools[TOOL]) { showNo(u.email); return; }
+      me = j.user; el('vvGate').classList.add('off');
+      if (!fired) { fired = true; waiters.forEach(function(f){ try { f(me); } catch (e) { console.error(e); } }); }
+    } catch (e) { showNo(u.email, e.status === 401 ? '這個帳號不在名單裡或已停用' : ('連線失敗：' + e.message)); }
+  });
+  el('vvGateBtn').addEventListener('click', async function(){
+    var em = el('vvGateEmail').value.trim(), pw = el('vvGatePw').value;
+    if (!em || !pw) { msg('請填信箱和密碼'); return; }
+    el('vvGateBtn').disabled = true; msg('');
+    try { await auth.signInWithEmailAndPassword(em, pw); el('vvGatePw').value = ''; }
+    catch (e) { msg(({ 'auth/invalid-credential': '信箱或密碼錯誤', 'auth/wrong-password': '信箱或密碼錯誤', 'auth/user-not-found': '信箱或密碼錯誤', 'auth/invalid-email': '信箱格式不對', 'auth/user-disabled': '這個帳號已停用', 'auth/too-many-requests': '錯太多次，請稍後再試' })[e.code] || '登入失敗'); }
+    finally { el('vvGateBtn').disabled = false; }
+  });
+  el('vvGatePw').addEventListener('keydown', function(e){ if (e.key === 'Enter') el('vvGateBtn').click(); });
+  el('vvGateEmail').addEventListener('keydown', function(e){ if (e.key === 'Enter') el('vvGatePw').focus(); });
+  el('vvGateForgot').addEventListener('click', async function(){
+    var em = el('vvGateEmail').value.trim(); if (!em) { msg('先填信箱'); return; }
+    try { await auth.sendPasswordResetEmail(em); } catch (e) {}
+    msg('如果這個信箱有帳號，設定密碼的信已寄出');
+  });
+  el('vvGateSwitch').addEventListener('click', function(){ auth.signOut(); });
+  return {
+    ready: function(f){ if (me && fired) f(me); else waiters.push(f); },
+    call: post,
+    user: function(){ return me; },
+    signOut: function(){ return auth.signOut(); }
+  };
+})();
+</script>
+
 <header>
   <h1>VV DOUBLE · FB 貼文</h1>
   <nav class="tabs">
@@ -206,8 +297,7 @@
     <span class="ext"><a href="https://business.facebook.com/latest/posts/published_posts?asset_id=1211023929047667&business_id=1040698232615621" target="_blank">FB 已發佈 ↗</a><a href="https://business.facebook.com/latest/posts/scheduled_posts?asset_id=1211023929047667&business_id=1040698232615621" target="_blank">FB 已排定 ↗</a></span>
   </nav>
   <span class="sp"></span>
-  <select id="who"><option value="">操作者</option><option>V</option><option>家榛</option><option>小逸</option></select>
-  <input type="password" id="pw" placeholder="密碼" size="10">
+  <select id="who"><option value="">操作者</option><option>V</option><option>小逸</option></select>
   <span id="conn" class="muted"></span>
 </header>
 
@@ -477,13 +567,12 @@
     <div class="tpl" id="tplGrid"></div>
   </div>
   <div class="card">
-    <h2>UTM ／ 密碼</h2>
+    <h2>UTM</h2>
     <div class="set">
       <label>utm_source</label><input type="text" id="sUtmS" placeholder="fb"><span></span>
       <label>utm_medium</label><input type="text" id="sUtmM" placeholder="ad"><span></span>
-      <label>更改工具密碼</label><input type="password" id="sNewPw" placeholder="留空＝不更動"><span></span>
     </div>
-    <div class="row" style="margin-top:12px"><button id="saveSet" class="p">儲存設定</button><span class="muted">第一次使用：上方密碼欄輸入要設定的密碼後按儲存</span></div>
+    <div class="row" style="margin-top:12px"><button id="saveSet" class="p">儲存設定</button></div>
   </div>
 </section>
 </main>
@@ -562,8 +651,11 @@ var S = {
 };
 
 /* ---------- 共用 ---------- */
+var TOK = '';
 async function api(action, data){
-  var r = await fetch(FN_URL, { method:'POST', headers:{ 'Content-Type':'application/json', 'X-Tool-Password': $('#pw').value }, body: JSON.stringify(Object.assign({ action: action }, data || {})) });
+  var u = firebase.auth().currentUser; if (!u) throw new Error('請先登入');
+  TOK = await u.getIdToken();
+  var r = await fetch(FN_URL, { method:'POST', headers:{ 'Content-Type':'application/json', 'Authorization': 'Bearer ' + TOK }, body: JSON.stringify(Object.assign({ action: action }, data || {})) });
   var j = await r.json().catch(function(){ return {}; });
   if (!r.ok) throw new Error(j.error || ('HTTP ' + r.status));
   return j;
@@ -585,14 +677,13 @@ $$('.tabs button').forEach(function(b){ b.addEventListener('click', function(){
   if (b.dataset.t === 'set') loadStatus();
   if (b.dataset.t === 'cal') loadWeek();
 }); });
-$('#pw').value = sessionStorage.getItem('fbpost_pw') || '';
+sessionStorage.removeItem('fbpost_pw');
 $('#who').value = localStorage.getItem('fbpost_who') || '';
-$('#pw').addEventListener('change', function(){ sessionStorage.setItem('fbpost_pw', $('#pw').value); loadStatus().then(loadWeek); });
 $('#who').addEventListener('change', function(){ localStorage.setItem('fbpost_who', $('#who').value); });
 
 /* ---------- 設定／狀態 ---------- */
 async function loadStatus(){
-  if (!$('#pw').value) { $('#conn').textContent = ''; return; }
+  if (!VVAuth.user()) { $('#conn').textContent = ''; return; }
   try {
     var s = await api('status'); S.cfg = s;
     $('#conn').textContent = '已連線'; $('#ver').textContent = s.version;
@@ -613,12 +704,11 @@ $('#saveSet').addEventListener('click', async function(){
     var r = await api('setup', {
       pageId: $('#sPage').value, metaToken: $('#sMeta').value, dropboxAppKey: $('#sDbxKey').value, dropboxRoot: $('#sDbxRoot').value, dropboxStaff: $('#sDbxStaff').value, msTenant: $('#sMsTenant').value, msClientId: $('#sMsClient').value, msSecret: $('#sMsSecret').value, teamsTeam: $('#sTeamsTeam').value, teamsChanDisplay: $('#sTeamsDisplay').value, teamsChanStaff: $('#sTeamsStaff').value, teamsFolder: $('#sTeamsFolder').value, teamsSince: $('#sTeamsSince').value,
       shoplineToken: $('#sSl').value, anthropicKey: $('#sAi').value, claudeModel: $('#sModel').value, copyRules: $('#sRules').value, brandRules: $('#sBrand').value, catLinks: $('#sCats').value, reurlKey: $('#sReurl').value, bitlyToken: $('#sBitly').value,
-      scheduleSheet: $('#sSheet').value, scheduleYear: $('#sYear').value, utmSource: $('#sUtmS').value, utmMedium: $('#sUtmM').value, newPassword: $('#sNewPw').value,
+      scheduleSheet: $('#sSheet').value, scheduleYear: $('#sYear').value, utmSource: $('#sUtmS').value, utmMedium: $('#sUtmM').value,
       templates: S.tpl || null
     });
-    if ($('#sNewPw').value) { $('#pw').value = $('#sNewPw').value; sessionStorage.setItem('fbpost_pw', $('#pw').value); }
-    ['#sMeta','#sSl','#sAi','#sNewPw','#sReurl'].forEach(function(s){ $(s).value = ''; });
-    say(m, r.first ? '密碼已建立，請再按一次儲存寫入其他設定' : '已儲存', 'ok'); loadStatus();
+    ['#sMeta','#sSl','#sAi','#sReurl'].forEach(function(s){ $(s).value = ''; });
+    say(m, '已儲存', 'ok'); loadStatus();
   } catch (e) { say(m, e.message, 'err'); }
 });
 var rnPlan = null;
@@ -729,7 +819,7 @@ function effectiveWeekType(){
   return S.newDates.some(function(n){ return ds.indexOf(n.date) >= 0; }) ? 'new' : 'promo';
 }
 async function loadWeek(){
-  if (!$('#pw').value) return;
+  if (!VVAuth.user()) return;
   var ds = weekDates();
   $('#wRange').textContent = ds[0].slice(5).replace('-','/') + ' – ' + ds[6].slice(5).replace('-','/');
   try {
@@ -1397,7 +1487,7 @@ async function flushAutosave(){
 $('#msg').addEventListener('input', function(){ renderPreview(); autosave(); });
 $('#extra').addEventListener('input', autosave);
 $('#linkCustom').addEventListener('input', autosave);
-window.addEventListener('beforeunload', function(){ if (S.asDirty && S.cur) { try { navigator.sendBeacon && fetch(FN_URL, { method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json', 'X-Tool-Password': $('#pw').value }, body: JSON.stringify(Object.assign({ action: 'saveSlot', date: S.cur.date, slot: S.cur.slot, data: slotData('draft') })) }); } catch (e) {} } });
+window.addEventListener('beforeunload', function(){ if (S.asDirty && S.cur) { try { navigator.sendBeacon && fetch(FN_URL, { method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + TOK }, body: JSON.stringify(Object.assign({ action: 'saveSlot', date: S.cur.date, slot: S.cur.slot, data: slotData('draft') })) }); } catch (e) {} } });
 function curSlotKey(){ var v = $('#at').value; if (!v) return null; var hh = v.slice(11, 13), mm = v.slice(14, 16); return { date: v.slice(0, 10), slot: hh + mm }; }
 $('#saveDraft').addEventListener('click', async function(){
   var m = $('#pubMsg'), k = curSlotKey(); if (!k) return;
@@ -1472,7 +1562,11 @@ $('#statsBtn').addEventListener('click', async function(){
 
 /* ---------- 啟動 ---------- */
 renderTplGrid(); applyType(); renderLinkOptions(); renderSym();
-loadStatus().then(loadWeek);
+VVAuth.ready(function(me){
+  if (!$('#who').value) { var nm = me.name === 'Vivian' ? 'V' : me.name; if ([].some.call($('#who').options, function(o){ return o.value === nm; })) $('#who').value = nm; }
+  loadStatus().then(loadWeek);
+  setInterval(function(){ var u = firebase.auth().currentUser; if (u) u.getIdToken().then(function(t){ TOK = t; }); }, 20 * 60000);
+});
 </script>
 </body>
 </html>

@@ -28,7 +28,7 @@ function cors(req, res) {
   const ok = ALLOW_ORIGINS.some((o) => origin === o || origin.startsWith(o + ":"));
   res.set("Access-Control-Allow-Origin", ok ? origin : ALLOW_ORIGINS[0]);
   res.set("Access-Control-Allow-Methods", "POST, OPTIONS");
-  res.set("Access-Control-Allow-Headers", "Content-Type, X-Tool-Password");
+  res.set("Access-Control-Allow-Headers", "Content-Type, Authorization");
   res.set("Access-Control-Max-Age", "3600");
 }
 
@@ -573,6 +573,21 @@ async function runQueue(cfg) {
   return { items: out, reach, at: now };
         }
 
+
+// ---------- 帳號（共用批次中心 /tools/roles）----------
+const ADMIN_ONLY = new Set(["setup", "metaExchange", "dropboxExchange", "syncKeyNew", "teamsReset"]);
+async function toolUser(req) {
+  const m = /^Bearer (.+)$/.exec(req.get("Authorization") || "");
+  if (!m) return null;
+  let dec;
+  try { dec = await admin.auth().verifyIdToken(m[1], true); } catch (e) { return null; }
+  const snap = await db().ref(`/tools/roles/${dec.uid}`).get();
+  if (!snap.exists()) return null;
+  const r = snap.val() || {};
+  if (r.disabled) return null;
+  return { uid: dec.uid, email: dec.email || r.email || "", name: r.name || "", admin: !!r.admin, tools: r.tools || {} };
+}
+
 // ---------- 主程式 ----------
 exports.fbpost = onRequest(
   { region: "asia-east1", memory: "1GiB", timeoutSeconds: 300, cors: false, secrets: [SHOPLINE_TOKEN] },
@@ -586,17 +601,16 @@ exports.fbpost = onRequest(
     if (action === "version") return res.json({ version: VERSION, sha: "__GIT_SHA__" });
 
     const cfg = await loadConfig();
-    const pw = req.get("X-Tool-Password") || "";
-
-    // 第一次使用：還沒有密碼時，setup 會把這次的密碼存起來
-    if (action === "setup" && !cfg.password) {
-      if (!pw || pw.length < 4) return res.status(400).json({ error: "密碼至少 4 碼" });
-      await cfgRef().update({ password: pw, createdAt: Date.now() });
-      return res.json({ ok: true, first: true });
-    }
+    // 排程呼叫（teamsSync／weekTipsAuto／queueRun）用 syncKey；其他一律要用批次中心帳號登入，且名單裡有 fbpost 權限
     const sk = req.get("X-Sync-Key") || "";
     const viaSync = (action === "teamsSync" || action === "weekTipsAuto" || action === "queueRun") && cfg.syncKey && sk === cfg.syncKey;
-    if (!viaSync && (!cfg.password || pw !== cfg.password)) return res.status(401).json({ error: cfg.password ? "密碼錯誤" : "尚未設定密碼" });
+    let user = null;
+    if (!viaSync) {
+      user = await toolUser(req);
+      if (!user) return res.status(401).json({ error: "請先登入" });
+      if (!user.admin && !user.tools.fbpost) return res.status(403).json({ error: "這個帳號沒有 FB 貼文的權限" });
+      if (ADMIN_ONLY.has(action) && !user.admin) return res.status(403).json({ error: "只有管理者可以改設定" });
+    }
 
     try {
       switch (action) {
@@ -631,10 +645,10 @@ exports.fbpost = onRequest(
 
         case "setup": {
           // 只更新有送來的欄位；空字串代表不改
-          const allow = ["pageId", "metaToken", "dropboxAppKey", "dropboxRoot", "dropboxStaff", "reurlKey", "bitlyToken", "msTenant", "msClientId", "msSecret", "teamsTeam", "teamsChanDisplay", "teamsChanStaff", "teamsFolder", "teamsSince", "syncKey", "scheduleSheet", "scheduleYear", "shoplineToken", "anthropicKey", "claudeModel", "copyRules", "brandRules", "catLinks", "utmSource", "utmMedium", "newPassword"];
+          const allow = ["pageId", "metaToken", "dropboxAppKey", "dropboxRoot", "dropboxStaff", "reurlKey", "bitlyToken", "msTenant", "msClientId", "msSecret", "teamsTeam", "teamsChanDisplay", "teamsChanStaff", "teamsFolder", "teamsSince", "syncKey", "scheduleSheet", "scheduleYear", "shoplineToken", "anthropicKey", "claudeModel", "copyRules", "brandRules", "catLinks", "utmSource", "utmMedium"];
           const upd = {};
           for (const k of allow) {
-            if (typeof body[k] === "string" && body[k].trim() !== "") upd[k === "newPassword" ? "password" : k] = body[k].trim();
+            if (typeof body[k] === "string" && body[k].trim() !== "") upd[k] = body[k].trim();
           }
           if (body.clearDropbox) upd.dropboxRefresh = null;
           if (body.templates && typeof body.templates === "object") upd.templates = body.templates;
