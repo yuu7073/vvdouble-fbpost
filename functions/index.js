@@ -9,7 +9,7 @@ const { GoogleAuth } = require("google-auth-library");
 
 admin.initializeApp();
 
-const VERSION = "2026-11-25a";
+const VERSION = "2026-12-16a";
 const GRAPH = "https://graph.facebook.com/v21.0";
 const SL = "https://open.shopline.io/v1";
 const DBX_API = "https://api.dropboxapi.com/2";
@@ -1010,13 +1010,21 @@ exports.fbpost = onRequest(
           const list = async (path) => { let j = await dbxRpc(cfg, "/files/list_folder", { path, limit: 2000 }); let e = j.entries || []; while (j.has_more) { j = await dbxRpc(cfg, "/files/list_folder/continue", { cursor: j.cursor }); e = e.concat(j.entries || []); } return e; };
           const files = [];
           try {
-            const camps = (await list(dept)).filter((e) => e[".tag"] === "folder" && /^[★☆✦]?\d{4}[a-z]*$/i.test(e.name)).map((e) => Object.assign({ mmdd: e.name.replace(/^\D+/, "").slice(0, 4) }, e)).sort((a, b) => b.mmdd.localeCompare(a.mmdd)).slice(0, 2);
+            // 檔期資料夾依上架日排序；今天（台北）以前最近的一檔是「本檔」，之後的是「下檔」，再往前是「上檔」
+            const tw = new Date(Date.now() + 8 * 3600 * 1000); const today = String(tw.getUTCMonth() + 1).padStart(2, "0") + String(tw.getUTCDate()).padStart(2, "0");
+            const all = (await list(dept)).filter((e) => e[".tag"] === "folder" && /^[★☆✦]?\d{4}[a-z]*$/i.test(e.name)).map((e) => Object.assign({ mmdd: e.name.replace(/^\D+/, "").slice(0, 4) }, e)).sort((a, b) => b.mmdd.localeCompare(a.mmdd));
+            const past = all.filter((c) => c.mmdd <= today), future = all.filter((c) => c.mmdd > today);
+            const camps = [];
+            if (past[0]) camps.push({ c: past[0], tag: "本檔", current: true });
+            if (future.length) camps.push({ c: future[future.length - 1], tag: "下檔", current: false });
+            if (past[1]) camps.push({ c: past[1], tag: "上檔", current: false });
             for (let k = 0; k < camps.length; k++) {
-              const c = camps[k];
+              const c = camps[k].c;
               try {
-                const fs = (await list(c.path_lower)).filter((e) => e[".tag"] === "file" && /大標題標準字/.test(e.name) && /\.png$/i.test(e.name));
-                fs.sort((a, b) => (/白/.test(a.name) ? 0 : 1) - (/白/.test(b.name) ? 0 : 1));
-                fs.forEach((e) => files.push({ name: (k === 0 ? "本檔 " : "上檔 ") + c.mmdd + (/白/.test(e.name) ? " 白" : /黑/.test(e.name) ? " 黑" : ""), path: e.path_lower, campaign: c.mmdd, current: k === 0 }));
+                // 檔案名只要含「標準字」就算（1103大標題標準字白.png、標準字-1.png 都收），只看檔期資料夾第一層
+                const fs = (await list(c.path_lower)).filter((e) => e[".tag"] === "file" && /標準字/.test(e.name) && /\.png$/i.test(e.name) && e.path_lower.lastIndexOf("/") === c.path_lower.length);
+                fs.sort((a, b) => (/白/.test(a.name) ? 0 : 1) - (/白/.test(b.name) ? 0 : 1) || a.name.localeCompare(b.name));
+                fs.forEach((e) => { const suf = /白/.test(e.name) ? " 白" : /黑/.test(e.name) ? " 黑" : (e.name.match(/-(\d+)\.png$/i) ? " " + e.name.match(/-(\d+)\.png$/i)[1] : ""); files.push({ name: camps[k].tag + " " + c.mmdd + suf, path: e.path_lower, campaign: c.mmdd, current: camps[k].current }); });
               } catch (e) {}
             }
           } catch (e) {}
