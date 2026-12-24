@@ -9,7 +9,7 @@ const { GoogleAuth } = require("google-auth-library");
 
 admin.initializeApp();
 
-const VERSION = "2026-12-16a";
+const VERSION = "2026-12-24a";
 const GRAPH = "https://graph.facebook.com/v21.0";
 const SL = "https://open.shopline.io/v1";
 const DBX_API = "https://api.dropboxapi.com/2";
@@ -209,6 +209,16 @@ async function dbxContent(cfg, path, arg) {
   return Buffer.from(await r.arrayBuffer());
 }
 const IMG_RE = /\.(jpe?g|png|webp|gif)$/i;
+
+// ---------- 「VV 發文」Claude 擴充（限動／貼文直接發布，見 mcp.js） ----------
+const FN_URL = "https://asia-east1-vvdouble-shopline.cloudfunctions.net/fbpost";
+const mcp = require("./mcp")({
+  db, cfgRef, GRAPH, fnUrl: FN_URL,
+  fetch: (...a) => fetch(...a),
+  dbxRpc: (cfg, path, json) => dbxRpc(cfg, path, json),
+  dbxDownload: (cfg, path) => dbxContent(cfg, "/files/download", { path }),
+  sharp: () => require("sharp"),
+});
 
 
 // ---------- Microsoft Graph（Teams 門市照片同步） ----------
@@ -575,7 +585,7 @@ async function runQueue(cfg) {
 
 
 // ---------- 帳號（共用批次中心 /tools/roles）----------
-const ADMIN_ONLY = new Set(["setup", "metaExchange", "dropboxExchange", "syncKeyNew", "teamsReset"]);
+const ADMIN_ONLY = new Set(["setup", "metaExchange", "dropboxExchange", "syncKeyNew", "teamsReset", "mcpKeyNew", "mcpKeyOff"]);
 async function toolUser(req) {
   const m = /^Bearer (.+)$/.exec(req.get("Authorization") || "");
   if (!m) return null;
@@ -594,6 +604,10 @@ exports.fbpost = onRequest(
   async (req, res) => {
     cors(req, res);
     if (req.method === "OPTIONS") return res.status(204).send("");
+    // IG 發布時 Meta 會來這裡抓圖：只認一次性的隨機代碼（45 分鐘失效），抓到的是即將公開發布的那一張圖
+    if (req.method === "GET" && req.query && req.query.m) {
+      try { return await mcp.serveMedia(await loadConfig(), req, res); } catch (e) { console.error("media", e.message); return res.status(404).send("not found"); }
+    }
     if (req.method !== "POST") return res.status(405).json({ error: "POST only" });
 
     const body = req.body || {};
@@ -601,6 +615,8 @@ exports.fbpost = onRequest(
     if (action === "version") return res.json({ version: VERSION, sha: "__GIT_SHA__" });
 
     const cfg = await loadConfig();
+    // 「VV 發文」擴充：用專用金鑰（X-Mcp-Key），只能做 mcp.ACTIONS 裡的動作
+    if (typeof action === "string" && mcp.ACTIONS.has(action)) return mcp.handle(cfg, req, res, VERSION);
     // 排程呼叫（teamsSync／weekTipsAuto／queueRun）用 syncKey；其他一律要用批次中心帳號登入，且名單裡有 fbpost 權限
     const sk = req.get("X-Sync-Key") || "";
     const viaSync = (action === "teamsSync" || action === "weekTipsAuto" || action === "queueRun") && cfg.syncKey && sk === cfg.syncKey;
@@ -640,6 +656,7 @@ exports.fbpost = onRequest(
             scheduleYear: Number(cfg.scheduleYear) || 2026,
             serviceEmail: await serviceEmail(),
             templates: cfg.templates || null,
+            mcpKey: !!cfg.mcpKeyHash, mcpKeyAt: cfg.mcpKeyAt || 0,
           });
         }
 
@@ -993,6 +1010,16 @@ exports.fbpost = onRequest(
           await cfgRef().update({ syncKey: key });
           return res.json({ key });
         }
+        case "mcpKeyNew": {
+          // 「VV 發文」擴充金鑰：只顯示這一次，資料庫只存雜湊值
+          const k = mcp.newKey();
+          await cfgRef().update({ mcpKeyHash: k.hash, mcpKeyAt: Date.now(), mcpKeyBy: user ? user.email : "" });
+          return res.json({ key: k.key });
+        }
+        case "mcpKeyOff": {
+          await cfgRef().update({ mcpKeyHash: null, mcpKeyAt: null });
+          return res.json({ ok: true });
+        }
         case "uploadImage": {
           // 本機圖片 → Dropbox 門市素材/上傳/YYYY-MM/，之後當一般 Dropbox 圖用（草稿可還原）
           const name = String(body.name || "upload.jpg").replace(/[\\/:*?"<>|]/g, "_");
@@ -1289,7 +1316,9 @@ exports.fbpost = onRequest(
 );
 
 // 每 5 分鐘：把到時間的排程貼文發出去（Cloud Scheduler，比 GitHub cron 準時）
-exports.fbpostQueue = onSchedule({ schedule: "every 5 minutes", region: "asia-east1", timeZone: "Asia/Taipei", memory: "512MiB", timeoutSeconds: 240 }, async () => {
+exports.fbpostQueue = onSchedule({ schedule: "every 5 minutes", region: "asia-east1", timeZone: "Asia/Taipei", memory: "1GiB", timeoutSeconds: 300 }, async () => {
   const cfg = await loadConfig();
   try { const r = await runQueue(cfg); console.log("queue", JSON.stringify({ items: r.items })); } catch (e) { console.error("queue error", e.message); }
+  // 「VV 發文」擴充排的限動／貼文，到時間在這裡發出
+  try { const r = await mcp.runJobs(cfg, { deadline: Date.now() + 200000 }); if (r.ran.length) console.log("mcp jobs", JSON.stringify(r.ran)); } catch (e) { console.error("mcp jobs error", e.message); }
 });

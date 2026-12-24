@@ -6,3 +6,4 @@
 - 中間站：Cloud Function `fbpost`（Firebase 專案 vvdouble-shopline，codebase `fbpost`，資料在 `/fbpost/`）
 - 推上 `main` 後由 GitHub Actions 自動部署 function（`.github/workflows/deploy.yml`）
 - 各家 Token 在工具「設定」頁填入，存於資料庫後端
+- Claude 擴充「VV 發文」（`extension/`）：在 Claude 對話裡直接發限動／圖片貼文到 FB 粉專與 IG。後台邏輯在 `functions/mcp.js`，用專用金鑰驗證（「設定」頁產生，資料庫只存雜湊值）；測試 `cd functions && node test/mcp.test.js`

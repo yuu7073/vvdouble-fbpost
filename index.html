@@ -520,6 +520,13 @@ var VVAuth = (function(){
     </div>
   </div>
   <div class="card">
+    <h2>Claude 擴充（VV 發文）</h2>
+    <div class="set">
+      <label>金鑰</label><span id="mcpState" class="muted"></span><div class="row"><button id="mcpKeyNew" class="p">產生金鑰</button><button id="mcpKeyOff">停用</button></div>
+      <label></label><input type="text" id="mcpKeyOut" readonly placeholder="產生後只顯示這一次" autocomplete="off"><button id="mcpKeyCopy">複製</button>
+    </div>
+  </div>
+  <div class="card">
     <h2>Microsoft 365（Teams 門市照片）</h2>
     <div class="set">
       <label>租用戶 ID</label><input type="text" id="sMsTenant"><span></span>
@@ -692,6 +699,7 @@ async function loadStatus(){
     $('#sModel').value = s.claudeModel; $('#sRules').value = s.copyRules; $('#sCats').value = s.catLinks || ''; $('#sBrand').value = s.brandRules || s.brandRulesDefault || ''; S.brandDefault = s.brandRulesDefault || ''; $('#sUtmS').value = s.utmSource; $('#sUtmM').value = s.utmMedium;
     $('#sSheet').value = s.scheduleSheet || ''; $('#sYear').value = s.scheduleYear || ''; $('#svcEmail').textContent = s.serviceEmail || '';
     $('#dbxState').textContent = s.dropbox ? '已授權' : '尚未授權';
+    $('#mcpState').textContent = s.mcpKey ? '已啟用' + (s.mcpKeyAt ? '（' + new Date(s.mcpKeyAt).toLocaleDateString('zh-TW') + ' 產生）' : '') : '未啟用';
     S.dbxRoot = s.dropboxRoot || ''; if (!S.dbxPath) S.dbxPath = S.dbxRoot;
     $('#sMsTenant').value = s.msTenant || ''; $('#sMsClient').value = s.msClientId || ''; $('#msState').textContent = s.ms ? '已設定' : ''; $('#sTeamsTeam').value = s.teamsTeam || ''; $('#sTeamsDisplay').value = s.teamsChanDisplay || ''; $('#sTeamsStaff').value = s.teamsChanStaff || ''; $('#sTeamsFolder').value = s.teamsFolder || ''; $('#sTeamsSince').value = s.teamsSince || '';
     $('#teamsLast').textContent = s.teamsLast ? ('上次 ' + fmt(s.teamsLast.at) + '：陳列 ' + s.teamsLast.display + ' 張、實穿 ' + s.teamsLast.staff + ' 張') : '';
@@ -1305,6 +1313,9 @@ $('#teamsUsers').addEventListener('click', async function(){ teamsSay('讀取中
 async function teamsRun(dry){ teamsSay(dry ? '試跑中…' : '同步中…'); var all = [], round = 0, tot = { display: 0, staff: 0 }; try { await teamsSaveFirst(); while (true) { round++; var r = await api('teamsSync', { dry: dry, limit: 40 }); var lines = []; ['display','staff'].forEach(function(k){ var o = r[k]; if (!o) return; tot[k] += o.uploaded; lines.push((k === 'display' ? '【陳列】' : '【實穿】') + ' 訊息 ' + o.processed + ' 則、圖片 ' + o.uploaded + ' 張'); o.log.forEach(function(l){ lines.push(l.error ? '  ✗ ' + l.error : l.skipped ? '  ⚠ ' + l.skipped : '  ' + l.at + ' ' + (l.who || '？') + '（' + l.store + (l.loc ? '／' + l.loc : '') + '）→ ' + (l.files || []).join(', ')); }); }); all = lines.concat(all); teamsSay((r.more ? '還有更多，繼續第 ' + (round + 1) + ' 輪…\n' : '完成：陳列 ' + tot.display + ' 張、實穿 ' + tot.staff + ' 張\n') + all.join('\n')); if (!r.more || dry) break; } if (!all.length) teamsSay('沒有新訊息'); loadStatus && loadStatus(); } catch (e) { teamsSay('錯誤：' + e.message + '\n' + all.join('\n')); } }
 $('#teamsDry').addEventListener('click', function(){ teamsRun(true); });
 $('#syncKeyNew').addEventListener('click', async function(){ if (!confirm('產生新的自動同步金鑰？舊的會失效，要貼到 GitHub 的 FBPOST_SYNC_KEY')) return; try { var r = await api('syncKeyNew'); teamsSay('金鑰（只顯示這次）：\n' + r.key + '\n\n貼到 GitHub：yuu7073/vvdouble-fbpost → Settings → Secrets and variables → Actions → New repository secret\nName：FBPOST_SYNC_KEY　Secret：上面那串'); } catch (e) { teamsSay('錯誤：' + e.message); } });
+$('#mcpKeyNew').addEventListener('click', async function(){ if (!confirm('產生新的擴充金鑰？舊的會立刻失效')) return; try { var r = await api('mcpKeyNew'); $('#mcpKeyOut').value = r.key; $('#mcpState').textContent = '已啟用（剛產生）'; } catch (e) { $('#mcpState').textContent = '錯誤：' + e.message; } });
+$('#mcpKeyOff').addEventListener('click', async function(){ if (!confirm('停用擴充金鑰？VV 發文擴充會立刻無法發布')) return; try { await api('mcpKeyOff'); $('#mcpKeyOut').value = ''; $('#mcpState').textContent = '未啟用'; } catch (e) { $('#mcpState').textContent = '錯誤：' + e.message; } });
+$('#mcpKeyCopy').addEventListener('click', async function(){ var v = $('#mcpKeyOut').value; if (!v) return; try { await navigator.clipboard.writeText(v); } catch (e) { $('#mcpKeyOut').select(); document.execCommand('copy'); } $('#mcpKeyCopy').textContent = '已複製'; setTimeout(function(){ $('#mcpKeyCopy').textContent = '複製'; }, 1500); });
 $('#teamsReset').addEventListener('click', async function(){ if (!confirm('清除「已處理」紀錄？下次同步會從抓取起日重新檢查所有訊息（Dropbox 已有的檔案不會刪，可能重複）')) return; try { await api('teamsReset'); teamsSay('紀錄已清除'); } catch (e) { teamsSay('錯誤：' + e.message); } });
 $('#teamsRun').addEventListener('click', function(){ teamsRun(false); });
 

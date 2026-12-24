@@ -1,0 +1,21 @@
+{
+  "name": "vv-post",
+  "version": "1.0.0",
+  "description": "VV 發文 · Claude 桌面版擴充",
+  "main": "src/index.js",
+  "scripts": {
+    "build": "node build.mjs",
+    "test": "node test/e2e.mjs"
+  },
+  "license": "UNLICENSED",
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.3",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@anthropic-ai/mcpb": "^2.1.2",
+    "esbuild": "^0.28.2"
+  },
+  "private": true,
+  "type": "module"
+}

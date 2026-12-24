@@ -1,0 +1,78 @@
+{
+  "manifest_version": "0.2",
+  "name": "vv-post",
+  "display_name": "VV 發文",
+  "version": "1.0.0",
+  "description": "在 Claude 對話裡直接把 Dropbox 的圖片與影片發到 VV DOUBLE 的 FB 粉專與 IG（限動、圖片貼文、排程）。",
+  "long_description": "透過 VV DOUBLE FB 貼文工具的後台發布：檔案由後台直接從 Dropbox 讀取，Meta 權杖留在後台，擴充只保存一把擴充金鑰。",
+  "author": {
+    "name": "VV DOUBLE"
+  },
+  "server": {
+    "type": "node",
+    "entry_point": "server/index.js",
+    "mcp_config": {
+      "command": "node",
+      "args": [
+        "${__dirname}/server/index.js"
+      ],
+      "env": {
+        "VV_POST_KEY": "${user_config.post_key}"
+      }
+    }
+  },
+  "tools": [
+    {
+      "name": "post_status",
+      "description": "檢查連線與發布權限"
+    },
+    {
+      "name": "list_folder",
+      "description": "列出 Dropbox 官網部門底下的資料夾"
+    },
+    {
+      "name": "preview",
+      "description": "發布前預覽（不會發布）"
+    },
+    {
+      "name": "publish",
+      "description": "發布限動或貼文到 FB 與 IG，可排程"
+    },
+    {
+      "name": "job_status",
+      "description": "查看或繼續發布工作"
+    },
+    {
+      "name": "cancel_job",
+      "description": "取消排程或未完成的工作"
+    },
+    {
+      "name": "retry_job",
+      "description": "補發失敗的項目"
+    }
+  ],
+  "user_config": {
+    "post_key": {
+      "type": "string",
+      "title": "擴充金鑰",
+      "description": "到 FB 貼文工具的「設定」頁，在「Claude 擴充（VV 發文）」按「產生金鑰」，把那一串貼到這裡。",
+      "sensitive": true,
+      "required": true
+    }
+  },
+  "compatibility": {
+    "platforms": [
+      "win32",
+      "darwin"
+    ],
+    "runtimes": {
+      "node": ">=18.0.0"
+    }
+  },
+  "keywords": [
+    "vvdouble",
+    "facebook",
+    "instagram"
+  ],
+  "license": "UNLICENSED"
+}
